@@ -81,6 +81,26 @@ class AgentClient:
                 reply = self.handler.handle(request)
                 sock.sendall(FrameCodec.encode(reply))
 
+    def run(self) -> None:
+        """Vòng lặp kết nối và tự động thử lại khi mất kết nối tới Server."""
+        if len(self.token) < 16:
+            raise RuntimeError("Set RPMC_AGENT_TOKEN to a secret of at least 16 characters")
+
+        delay = 1  # Thời gian chờ kết nối lại
+        while True:
+            try:
+                self.connect()  # Kết nối đến Server
+            except KeyboardInterrupt:
+                print("Agent stopped")
+                return
+            except PermissionError:
+                raise  # Dừng nếu xác thực thất bại
+            except OSError as exc:
+                # Thử kết nối lại với thời gian chờ tăng dần
+                print(f"Agent connection failed: {exc}; retrying in {delay}s")
+                time.sleep(delay)
+                delay = min(delay * 2, 30)
+
 
 def main() -> None:
     load_dotenv()
@@ -90,25 +110,7 @@ def main() -> None:
 
     # Khởi tạo Agent Client
     client = AgentClient(host, port)
-
-    # Yêu cầu token hợp lệ trước khi chạy
-    if len(client.token) < 16:
-        raise RuntimeError("Set RPMC_AGENT_TOKEN to a secret of at least 16 characters")
-
-    delay = 1  # Thời gian chờ kết nối lại
-    while True:
-        try:
-            client.connect()  # Kết nối đến Server
-        except KeyboardInterrupt:
-            print("Agent stopped")
-            return
-        except PermissionError:
-            raise  # Dừng nếu xác thực thất bại
-        except OSError as exc:
-            # Thử kết nối lại với thời gian chờ tăng dần
-            print(f"Agent connection failed: {exc}; retrying in {delay}s")
-            time.sleep(delay)
-            delay = min(delay * 2, 30)
+    client.run()
 
 
 if __name__ == "__main__":
