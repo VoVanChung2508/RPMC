@@ -4,10 +4,12 @@ import json
 
 import customtkinter as ctk
 
+from console.theme import CyberpunkTheme
+
 
 def build_dashboard(root, request):
     frame = ctk.CTkFrame(root, corner_radius=12)
-    ctk.CTkLabel(frame, text="System Dashboard", font=("Segoe UI", 20, "bold")).pack(
+    ctk.CTkLabel(frame, text="System Dashboard", font=(CyberpunkTheme.FONT, 20, "bold")).pack(
         padx=16, pady=(16, 8), anchor="w"
     )
     ctk.CTkLabel(

@@ -10,7 +10,7 @@ def build_header(root, target_agent, on_connect, initial_token="", initial_host=
     title = ctk.CTkLabel(
         frame,
         text="RPMC Console | Bảng Quản Trị & Giám Sát Thi Trực Tuyến",
-        font=("Segoe UI", 18, "bold"),
+        font=(CyberpunkTheme.FONT, 18, "bold"),
     )
     title.grid(row=0, column=0, columnspan=2, padx=16, pady=(10, 4), sticky="w")
 

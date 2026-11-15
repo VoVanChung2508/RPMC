@@ -6,10 +6,12 @@ import io
 import customtkinter as ctk
 from PIL import Image
 
+from console.theme import CyberpunkTheme
+
 
 def build_screen(root, request, open_stream):
     frame = ctk.CTkFrame(root, corner_radius=12)
-    ctk.CTkLabel(frame, text="On-Demand Screen View", font=("Segoe UI", 20, "bold")).pack(
+    ctk.CTkLabel(frame, text="On-Demand Screen View", font=(CyberpunkTheme.FONT, 20, "bold")).pack(
         padx=16, pady=(16, 8), anchor="w"
     )
     controls = ctk.CTkFrame(frame, fg_color="transparent")

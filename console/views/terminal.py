@@ -4,10 +4,12 @@ import json
 
 import customtkinter as ctk
 
+from console.theme import CyberpunkTheme
+
 
 def build_terminal(root, request):
     frame = ctk.CTkFrame(root, corner_radius=12)
-    ctk.CTkLabel(frame, text="SOC Operations Terminal", font=("Segoe UI", 20, "bold")).pack(
+    ctk.CTkLabel(frame, text="SOC Operations Terminal", font=(CyberpunkTheme.FONT, 20, "bold")).pack(
         padx=16, pady=(16, 8), anchor="w"
     )
     output = ctk.CTkTextbox(frame, font=("Consolas", 12))

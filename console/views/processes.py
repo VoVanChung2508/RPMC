@@ -5,10 +5,12 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 
+from console.theme import CyberpunkTheme
+
 
 def build_processes(root, request):
     frame = ctk.CTkFrame(root, corner_radius=12)
-    ctk.CTkLabel(frame, text="Remote Process Manager", font=("Segoe UI", 20, "bold")).pack(
+    ctk.CTkLabel(frame, text="Remote Process Manager", font=(CyberpunkTheme.FONT, 20, "bold")).pack(
         padx=16, pady=(16, 8), anchor="w"
     )
     controls = ctk.CTkFrame(frame, fg_color="transparent")
