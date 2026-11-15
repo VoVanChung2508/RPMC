@@ -17,7 +17,7 @@ def build_exam_po(root, request):
 
     ctk.CTkLabel(
         header_box,
-        text="🎓 PRODUCT OWNER / GIẢNG VIÊN (CẤU HÌNH KỲ THI & BÁO CÁO TỔNG KẾT)",
+        text="[PO] PRODUCT OWNER / GIẢNG VIÊN (CẤU HÌNH KỲ THI & BÁO CÁO TỔNG KẾT)",
         font=ctk.CTkFont(family=CyberpunkTheme.FONT, size=18, weight="bold"),
         text_color=CyberpunkTheme.PURPLE,
     ).pack(side="left", padx=16, pady=12)
@@ -49,7 +49,7 @@ def build_exam_po(root, request):
 
     btn_open_editor = ctk.CTkButton(
         left_cfg,
-        text="📂 Nhập Đề Từ File Word (.docx)",
+        text="[+] Nhập Đề Từ File Word (.docx)",
         height=38,
         fg_color=CyberpunkTheme.CYAN,
         text_color="#000000",
@@ -83,7 +83,7 @@ def build_exam_po(root, request):
 
     btn_reload_banks = ctk.CTkButton(
         row_bank_select,
-        text="🔄 Làm mới",
+        text="Làm mới",
         width=85,
         fg_color=CyberpunkTheme.CYAN,
         text_color="#000000",
@@ -112,7 +112,7 @@ def build_exam_po(root, request):
 
     ctk.CTkLabel(
         left_cfg,
-        text="💡 Random theo MSSV: Mỗi học sinh sẽ được Server tự động xáo trộn câu hỏi & đáp án A-B-C-D. Nếu điền 'Số câu hỏi' (vd 20/30), mỗi em sẽ nhận ngẫu nhiên một bộ câu hỏi khác nhau.",
+        text="Lưu ý: Mỗi học sinh sẽ được Server tự động xáo trộn câu hỏi & đáp án A-B-C-D. Nếu điền 'Số câu hỏi' (vd 20/30), mỗi em sẽ nhận ngẫu nhiên một bộ câu hỏi khác nhau.",
         font=ctk.CTkFont(size=11),
         text_color=CyberpunkTheme.CYAN,
         wraplength=380,
@@ -125,7 +125,7 @@ def build_exam_po(root, request):
             messagebox.showwarning("Cảnh báo", "Vui lòng chọn một ngân hàng đề hợp lệ hoặc bấm Làm mới!")
             return
 
-        is_random_mode = sel.startswith("🎲")
+        is_random_mode = sel.startswith("[RANDOM")
         if is_random_mode:
             selected_bank = bank_items[0]
             exam_title = entry_exam_name.get().strip()
@@ -173,7 +173,7 @@ def build_exam_po(root, request):
 
     btn_create_exam = ctk.CTkButton(
         left_cfg,
-        text="🚀 Tạo & Kích Hoạt Kỳ Thi Này",
+        text="[+] Tạo & Kích Hoạt Kỳ Thi Này",
         height=36,
         fg_color=CyberpunkTheme.PURPLE,
         font=ctk.CTkFont(weight="bold"),
@@ -275,7 +275,7 @@ def build_exam_po(root, request):
 
     btn_save_cfg = ctk.CTkButton(
         left_cfg,
-        text="💾 Áp Dụng Quy Chế Phạt",
+        text="[Lưu] Áp Dụng Quy Chế Phạt",
         height=36,
         fg_color=CyberpunkTheme.PURPLE,
         font=ctk.CTkFont(weight="bold"),
@@ -317,7 +317,7 @@ def build_exam_po(root, request):
 
     btn_export = ctk.CTkButton(
         r_top,
-        text="📥 Xuất Báo Cáo CSV",
+        text="[Xuất] Báo Cáo CSV",
         fg_color=CyberpunkTheme.GREEN,
         command=export_csv,
     )
@@ -340,7 +340,7 @@ def build_exam_po(root, request):
         bank_items = res.get("banks", [])
         if bank_items:
             values = []
-            values.append("🎲 [RANDOM ĐỀ] Bốc ngẫu nhiên đề cho mỗi học sinh")
+            values.append("[RANDOM ĐỀ] Bốc ngẫu nhiên đề cho mỗi học sinh")
             for b in bank_items:
                 values.append(f"#{b['id']} - {b['title']} ({b.get('question_count', 0)} câu)")
             combo_banks.configure(values=values)
@@ -351,8 +351,8 @@ def build_exam_po(root, request):
             combo_banks.set("-- Chưa có ngân hàng đề nào (Hãy bấm Nhập đề) --")
 
     def on_banks_err(err):
-        combo_banks.configure(values=["-- ⚠️ Chưa kết nối Server (Bấm Làm mới) --"])
-        combo_banks.set("-- ⚠️ Chưa kết nối Server (Bấm Làm mới) --")
+        combo_banks.configure(values=["-- Chưa kết nối Server (Bấm Làm mới) --"])
+        combo_banks.set("-- Chưa kết nối Server (Bấm Làm mới) --")
 
     def load_banks_only():
         combo_banks.configure(values=["-- Đang tải ngân hàng đề... --"])
@@ -367,7 +367,7 @@ def build_exam_po(root, request):
             if exam:
                 title = exam.get('title', '')
                 is_rnd = title.startswith("[RANDOM]")
-                mode_str = " (🎲 Random đề theo từng MSSV)" if is_rnd else ""
+                mode_str = " (Random đề theo từng MSSV)" if is_rnd else ""
                 lbl_active_title.configure(
                     text=f"Kỳ thi hiện tại: #{exam.get('id')} - {title}{mode_str}\nNgân hàng đề: {exam.get('bank_title', '')} | Thời gian: {exam.get('duration_minutes')}p"
                 )

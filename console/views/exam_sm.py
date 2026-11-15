@@ -17,7 +17,7 @@ def build_exam_sm(root, request):
 
     ctk.CTkLabel(
         header_box,
-        text="🛡️ SCRUM MASTER / GIÁM THỊ PHÒNG THI (REAL-TIME LAN MONITORING)",
+        text="[SM] GIÁM THỊ PHÒNG THI (REAL-TIME LAN MONITORING)",
         font=ctk.CTkFont(family=CyberpunkTheme.FONT, size=18, weight="bold"),
         text_color=CyberpunkTheme.CYAN,
     ).pack(side="left", padx=16, pady=12)
@@ -125,7 +125,7 @@ def build_exam_sm(root, request):
 
     btn_send_warn = ctk.CTkButton(
         right_col,
-        text="📢 Gửi Cảnh Báo Trực Tiếp",
+        text="[!] Gửi Cảnh Báo Trực Tiếp",
         fg_color=CyberpunkTheme.YELLOW,
         text_color="#000000",
         command=send_warning_to_student,
@@ -146,7 +146,7 @@ def build_exam_sm(root, request):
 
     btn_penalty = ctk.CTkButton(
         right_col,
-        text="⚠️ Trừ Điểm Thủ Công (-1 lần vi phạm)",
+        text="[-] Trừ Điểm Thủ Công (-1 lần vi phạm)",
         fg_color=CyberpunkTheme.PURPLE,
         command=manual_penalty_student,
     )
@@ -166,7 +166,7 @@ def build_exam_sm(root, request):
 
     btn_lock = ctk.CTkButton(
         right_col,
-        text="🔒 Khóa Bài Thi Ngay Lập Tức",
+        text="[X] Khóa Bài Thi Ngay Lập Tức",
         fg_color=CyberpunkTheme.RED,
         command=lock_student_exam,
     )
@@ -186,7 +186,7 @@ def build_exam_sm(root, request):
 
     btn_reset = ctk.CTkButton(
         right_col,
-        text="🔄 Cấp Lại Phiên Thi (Reset Session)",
+        text="[Reset] Cấp Lại Phiên Thi (Reset Session)",
         fg_color=CyberpunkTheme.CYAN,
         text_color="#000000",
         command=reset_student_session,
