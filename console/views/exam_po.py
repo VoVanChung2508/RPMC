@@ -215,7 +215,7 @@ def build_exam_po(root, request):
 
     btn_start_exam = ctk.CTkButton(
         btn_ctrl_row,
-        text="▶ Bắt Đầu Thi",
+        text="[>] Bắt Đầu Thi",
         fg_color=CyberpunkTheme.GREEN,
         width=160,
         command=lambda: set_exam_status("IN_PROGRESS"),
@@ -224,7 +224,7 @@ def build_exam_po(root, request):
 
     btn_stop_exam = ctk.CTkButton(
         btn_ctrl_row,
-        text="⏹ Kết Thúc Thi",
+        text="[X] Kết Thúc Thi",
         fg_color=CyberpunkTheme.RED,
         width=160,
         command=lambda: set_exam_status("FINISHED"),
@@ -326,11 +326,13 @@ def build_exam_po(root, request):
     # Table of final scores
     tbl_hdr = ctk.CTkFrame(right_report, fg_color=CyberpunkTheme.PANEL_BORDER, height=30)
     tbl_hdr.pack(fill="x", padx=16, pady=(0, 4))
-    ctk.CTkLabel(tbl_hdr, text="MSSV", width=100, anchor="w", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left", padx=4)
-    ctk.CTkLabel(tbl_hdr, text="Họ và Tên", width=180, anchor="w", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left", padx=4)
+    ctk.CTkLabel(tbl_hdr, text="MSSV", width=75, anchor="w", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left", padx=4)
+    ctk.CTkLabel(tbl_hdr, text="Họ và Tên", width=125, anchor="w", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left", padx=4)
+    ctk.CTkLabel(tbl_hdr, text="Điểm Bài Làm", width=95, anchor="center", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left", padx=4)
+    ctk.CTkLabel(tbl_hdr, text="Trừ Vi Phạm", width=90, anchor="center", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left", padx=4)
     ctk.CTkLabel(tbl_hdr, text="Điểm Cuối", width=80, anchor="center", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left", padx=4)
-    ctk.CTkLabel(tbl_hdr, text="Số Vi Phạm", width=80, anchor="center", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left", padx=4)
-    ctk.CTkLabel(tbl_hdr, text="Trạng Thái", width=100, anchor="center", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left", padx=4)
+    ctk.CTkLabel(tbl_hdr, text="Số VP", width=55, anchor="center", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left", padx=4)
+    ctk.CTkLabel(tbl_hdr, text="Trạng Thái", width=90, anchor="center", font=ctk.CTkFont(size=12, weight="bold")).pack(side="left", padx=4)
 
     scores_scroll = ctk.CTkScrollableFrame(right_report, fg_color="transparent")
     scores_scroll.pack(fill="both", expand=True, padx=12, pady=(0, 12))
@@ -394,17 +396,34 @@ def build_exam_po(root, request):
             for s in students:
                 sid = s.get("student_id", "")
                 name = s.get("name", "")
-                score = s.get("score", 10.0)
+                exam_sc = s.get("exam_score", 0.0)
+                penalty = s.get("violation_penalty", 0.0)
+                score = s.get("score", 0.0)
                 v_cnt = s.get("violation_count", 0)
                 status = s.get("status", "")
 
                 row = ctk.CTkFrame(scores_scroll, fg_color="transparent", height=28)
                 row.pack(fill="x", pady=2)
 
-                ctk.CTkLabel(row, text=sid, width=100, anchor="w", text_color=CyberpunkTheme.CYAN).pack(side="left", padx=4)
-                ctk.CTkLabel(row, text=name, width=180, anchor="w").pack(side="left", padx=4)
-                ctk.CTkLabel(row, text=f"{score:.1f}", width=80, anchor="center", font=ctk.CTkFont(weight="bold")).pack(side="left", padx=4)
-                ctk.CTkLabel(row, text=str(v_cnt), width=80, anchor="center", text_color=CyberpunkTheme.RED if v_cnt > 0 else CyberpunkTheme.TEXT_MUTED).pack(side="left", padx=4)
+                ctk.CTkLabel(row, text=sid, width=75, anchor="w", text_color=CyberpunkTheme.CYAN).pack(side="left", padx=4)
+                ctk.CTkLabel(row, text=name, width=125, anchor="w").pack(side="left", padx=4)
+
+                if status == "SUBMITTED":
+                    exam_sc_text = f"{exam_sc:.1f} đ"
+                    penalty_text = f"-{penalty:.1f} đ"
+                    final_score_text = f"{score:.1f}"
+                    score_color = CyberpunkTheme.GREEN if score >= 5.0 else CyberpunkTheme.RED
+                else:
+                    exam_sc_text = "Đang thi..."
+                    calc_pen = v_cnt * float(entry_penalty.get() or 1.0)
+                    penalty_text = f"-{calc_pen:.1f} đ" if v_cnt > 0 else "0.0 đ"
+                    final_score_text = "Chờ nộp"
+                    score_color = CyberpunkTheme.YELLOW
+
+                ctk.CTkLabel(row, text=exam_sc_text, width=95, anchor="center", text_color=CyberpunkTheme.YELLOW).pack(side="left", padx=4)
+                ctk.CTkLabel(row, text=penalty_text, width=90, anchor="center", text_color=CyberpunkTheme.RED if v_cnt > 0 else CyberpunkTheme.TEXT_MUTED).pack(side="left", padx=4)
+                ctk.CTkLabel(row, text=final_score_text, width=80, anchor="center", font=ctk.CTkFont(weight="bold"), text_color=score_color).pack(side="left", padx=4)
+                ctk.CTkLabel(row, text=str(v_cnt), width=55, anchor="center", text_color=CyberpunkTheme.RED if v_cnt > 0 else CyberpunkTheme.TEXT_MUTED).pack(side="left", padx=4)
 
                 st_color = CyberpunkTheme.GREEN
                 if status == "LOCKED":
@@ -414,12 +433,65 @@ def build_exam_po(root, request):
                 elif status == "SUBMITTED":
                     st_color = CyberpunkTheme.CYAN
 
-                ctk.CTkLabel(row, text=status, width=100, anchor="center", text_color=st_color).pack(side="left", padx=4)
+                ctk.CTkLabel(row, text=status, width=90, anchor="center", text_color=st_color).pack(side="left", padx=4)
 
         request("exam.active.get", on_active_exam)
         request("exam.config.get", on_cfg)
         request("exam.students.list", on_students)
 
+    def auto_refresh_students_loop():
+        if frame.winfo_exists():
+            request("exam.students.list", lambda res: [
+                scores_scroll.winfo_children() and on_students_update(res)
+            ] if False else on_students_partial(res))
+            frame.after(3000, auto_refresh_students_loop)
+
+    def on_students_partial(res):
+        for w in scores_scroll.winfo_children():
+            w.destroy()
+        students = res.get("students", [])
+        for s in students:
+            sid = s.get("student_id", "")
+            name = s.get("name", "")
+            exam_sc = s.get("exam_score", 0.0)
+            penalty = s.get("violation_penalty", 0.0)
+            score = s.get("score", 0.0)
+            v_cnt = s.get("violation_count", 0)
+            status = s.get("status", "")
+
+            row = ctk.CTkFrame(scores_scroll, fg_color="transparent", height=28)
+            row.pack(fill="x", pady=2)
+
+            ctk.CTkLabel(row, text=sid, width=75, anchor="w", text_color=CyberpunkTheme.CYAN).pack(side="left", padx=4)
+            ctk.CTkLabel(row, text=name, width=125, anchor="w").pack(side="left", padx=4)
+
+            if status == "SUBMITTED":
+                exam_sc_text = f"{exam_sc:.1f} đ"
+                penalty_text = f"-{penalty:.1f} đ"
+                final_score_text = f"{score:.1f}"
+                score_color = CyberpunkTheme.GREEN if score >= 5.0 else CyberpunkTheme.RED
+            else:
+                exam_sc_text = "Đang thi..."
+                penalty_text = f"-{penalty:.1f} đ" if v_cnt > 0 else "0.0 đ"
+                final_score_text = "Chờ nộp"
+                score_color = CyberpunkTheme.YELLOW
+
+            ctk.CTkLabel(row, text=exam_sc_text, width=95, anchor="center", text_color=CyberpunkTheme.YELLOW).pack(side="left", padx=4)
+            ctk.CTkLabel(row, text=penalty_text, width=90, anchor="center", text_color=CyberpunkTheme.RED if v_cnt > 0 else CyberpunkTheme.TEXT_MUTED).pack(side="left", padx=4)
+            ctk.CTkLabel(row, text=final_score_text, width=80, anchor="center", font=ctk.CTkFont(weight="bold"), text_color=score_color).pack(side="left", padx=4)
+            ctk.CTkLabel(row, text=str(v_cnt), width=55, anchor="center", text_color=CyberpunkTheme.RED if v_cnt > 0 else CyberpunkTheme.TEXT_MUTED).pack(side="left", padx=4)
+
+            st_color = CyberpunkTheme.GREEN
+            if status == "LOCKED":
+                st_color = CyberpunkTheme.RED
+            elif status == "WARNED":
+                st_color = CyberpunkTheme.YELLOW
+            elif status == "SUBMITTED":
+                st_color = CyberpunkTheme.CYAN
+
+            ctk.CTkLabel(row, text=status, width=90, anchor="center", text_color=st_color).pack(side="left", padx=4)
+
     frame.load_data = load_all_data
     frame.after(600, load_all_data)
+    frame.after(3000, auto_refresh_students_loop)
     return frame
