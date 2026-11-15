@@ -100,9 +100,10 @@ def cmd_agent(args) -> None:
     host = args.host or os.environ.get("RPMC_SERVER_HOST", "127.0.0.1")
     port = args.port or int(os.environ.get("RPMC_SERVER_PORT", "8090"))
     client_id = args.id or os.environ.get("RPMC_CLIENT_ID", socket.gethostname())
+    token = getattr(args, "token", None) or os.environ.get("RPMC_AGENT_TOKEN", "")
 
     print(f"[*] Khởi động Agent [{client_id}] kết nối tới Server {host}:{port}...")
-    client = AgentClient(host=host, port=port, client_id=client_id)
+    client = AgentClient(host=host, port=port, token=token, client_id=client_id)
     try:
         client.run()
     except KeyboardInterrupt:
@@ -250,6 +251,7 @@ def main() -> None:
     p_agent.add_argument("--host", type=str, help="Địa chỉ IP Server")
     p_agent.add_argument("--port", type=int, help="Cổng TCP Server")
     p_agent.add_argument("--id", type=str, help="ID định danh Agent máy con")
+    p_agent.add_argument("--token", type=str, help="Token bảo mật xác thực với Server")
     p_agent.set_defaults(func=cmd_agent)
 
     # editor
