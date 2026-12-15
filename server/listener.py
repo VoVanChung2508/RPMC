@@ -200,7 +200,10 @@ class ServerListener:
                 response = Frame(FrameType.CONTROL, CommandType.GENERIC_RESPONSE, json.dumps(result).encode("utf-8"))
                 conn.sendall(FrameCodec.encode(response))
             except (KeyError, TypeError, ValueError, PermissionError, OSError, TimeoutError, RuntimeError) as exc:
-                self.audit.log(actor, str(request.get("op", "unknown")), "failed", {"error": type(exc).__name__})
+                try:
+                    self.audit.log(actor, str(request.get("op", "unknown")), "failed", {"error": type(exc).__name__})
+                except RuntimeError:
+                    pass
                 conn.sendall(self._encode_error(type(exc).__name__, str(exc)))
 
     def _dispatch_console(self, request: dict, actor: str) -> dict:
