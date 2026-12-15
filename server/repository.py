@@ -128,6 +128,65 @@ class ExamRepository(ABC):
         """Lưu kết quả tổng hợp của thí sinh xuống cơ sở dữ liệu."""
         pass
 
+    @abstractmethod
+    def upsert_agent(
+        self,
+        client_id: str,
+        hostname: Optional[str],
+        ip_address: Optional[str],
+        os_info: Optional[str],
+        cpu_count: Optional[int],
+        total_ram_bytes: Optional[int],
+    ) -> None:
+        """Tạo hoặc cập nhật thông tin máy trạm đã xác thực."""
+        pass
+
+    @abstractmethod
+    def mark_agent_offline(self, client_id: str) -> None:
+        """Đánh dấu máy trạm ngắt kết nối."""
+        pass
+
+    @abstractmethod
+    def save_agent_hardware_metric(
+        self,
+        client_id: str,
+        cpu_percent: float,
+        ram_percent: float,
+        disk_percent: float,
+    ) -> None:
+        """Lưu một mẫu hiệu năng phần cứng của máy trạm."""
+        pass
+
+    @abstractmethod
+    def get_exam_config(self, exam_id: int) -> Optional[Dict[str, Any]]:
+        """Lấy cấu hình quy chế đã lưu cho kỳ thi."""
+        pass
+
+    @abstractmethod
+    def upsert_exam_config(
+        self,
+        exam_id: int,
+        base_score: float,
+        penalty_per_violation: float,
+        max_violations: int,
+        auto_lock_on_max: bool,
+    ) -> None:
+        """Tạo hoặc cập nhật cấu hình quy chế của kỳ thi."""
+        pass
+
+    @abstractmethod
+    def save_exam_violation(
+        self,
+        exam_id: int,
+        student_id: str,
+        violation_type: str,
+        penalty_applied: float,
+        detail: str,
+        created_by: str,
+    ) -> None:
+        """Ghi một sự kiện vi phạm của thí sinh."""
+        pass
+
 
 class PostgresExamRepository(ExamRepository):
     """Triển khai Repository trên PostgreSQL (psycopg 3) với truy vấn tham số hóa %s."""
@@ -562,6 +621,131 @@ class PostgresExamRepository(ExamRepository):
                     ),
                 )
 
+    def upsert_agent(
+        self,
+        client_id: str,
+        hostname: Optional[str],
+        ip_address: Optional[str],
+        os_info: Optional[str],
+        cpu_count: Optional[int],
+        total_ram_bytes: Optional[int],
+    ) -> None:
+        with self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO agents (
+                    client_id, hostname, ip_address, os_info, cpu_count,
+                    total_ram_bytes, is_online, last_seen
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, TRUE, now())
+                ON CONFLICT (client_id) DO UPDATE SET
+                    hostname = COALESCE(EXCLUDED.hostname, agents.hostname),
+                    ip_address = COALESCE(EXCLUDED.ip_address, agents.ip_address),
+                    os_info = COALESCE(EXCLUDED.os_info, agents.os_info),
+                    cpu_count = COALESCE(EXCLUDED.cpu_count, agents.cpu_count),
+                    total_ram_bytes = COALESCE(EXCLUDED.total_ram_bytes, agents.total_ram_bytes),
+                    is_online = TRUE,
+                    last_seen = now()
+                """,
+                (client_id, hostname, ip_address, os_info, cpu_count, total_ram_bytes),
+            )
+
+    def mark_agent_offline(self, client_id: str) -> None:
+        with self._get_connection() as conn:
+            conn.execute(
+                "UPDATE agents SET is_online = FALSE, last_seen = now() WHERE client_id = %s",
+                (client_id,),
+            )
+
+    def save_agent_hardware_metric(
+        self,
+        client_id: str,
+        cpu_percent: float,
+        ram_percent: float,
+        disk_percent: float,
+    ) -> None:
+        with self._get_connection() as conn:
+            with conn.transaction():
+                conn.execute(
+                    "UPDATE agents SET is_online = TRUE, last_seen = now() WHERE client_id = %s",
+                    (client_id,),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO agent_hardware_metrics (
+                        client_id, cpu_percent, ram_percent, disk_percent
+                    )
+                    VALUES (%s, %s, %s, %s)
+                    """,
+                    (client_id, cpu_percent, ram_percent, disk_percent),
+                )
+
+    def get_exam_config(self, exam_id: int) -> Optional[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT base_score, penalty_per_violation, max_violations, auto_lock_on_max
+                FROM exam_configs
+                WHERE exam_id = %s
+                """,
+                (exam_id,),
+            ).fetchone()
+            if not row:
+                return None
+            return {
+                "exam_id": exam_id,
+                "base_score": float(row[0]),
+                "penalty_per_violation": float(row[1]),
+                "max_violations": int(row[2]),
+                "auto_lock_on_max": bool(row[3]),
+            }
+
+    def upsert_exam_config(
+        self,
+        exam_id: int,
+        base_score: float,
+        penalty_per_violation: float,
+        max_violations: int,
+        auto_lock_on_max: bool,
+    ) -> None:
+        with self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO exam_configs (
+                    exam_id, base_score, penalty_per_violation,
+                    max_violations, auto_lock_on_max
+                )
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (exam_id) DO UPDATE SET
+                    base_score = EXCLUDED.base_score,
+                    penalty_per_violation = EXCLUDED.penalty_per_violation,
+                    max_violations = EXCLUDED.max_violations,
+                    auto_lock_on_max = EXCLUDED.auto_lock_on_max
+                """,
+                (exam_id, base_score, penalty_per_violation, max_violations, auto_lock_on_max),
+            )
+
+    def save_exam_violation(
+        self,
+        exam_id: int,
+        student_id: str,
+        violation_type: str,
+        penalty_applied: float,
+        detail: str,
+        created_by: str,
+    ) -> None:
+        with self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO exam_violations (
+                    exam_id, student_id, violation_type,
+                    penalty_applied, detail, created_by
+                )
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (exam_id, student_id, violation_type, penalty_applied, detail, created_by),
+            )
+
 
 class InMemoryExamRepository(ExamRepository):
     """
@@ -576,6 +760,10 @@ class InMemoryExamRepository(ExamRepository):
         self.exams: Dict[int, Dict[str, Any]] = {}
         self.submissions: Dict[Tuple[int, str, int], Dict[str, Any]] = {}  # (exam_id, student_id, q_id) -> sub
         self.student_results: Dict[Tuple[int, str], Dict[str, Any]] = {}
+        self.agents: Dict[str, Dict[str, Any]] = {}
+        self.agent_hardware_metrics: List[Dict[str, Any]] = []
+        self.exam_configs: Dict[int, Dict[str, Any]] = {}
+        self.exam_violations: List[Dict[str, Any]] = []
         self._next_bank_id = 1
         self._next_q_id = 1
         self._next_exam_id = 1
@@ -886,6 +1074,109 @@ class InMemoryExamRepository(ExamRepository):
             "status": status,
             "submitted_at": "2026-10-17T00:30:00Z" if submitted else None,
         }
+
+    def upsert_agent(
+        self,
+        client_id: str,
+        hostname: Optional[str],
+        ip_address: Optional[str],
+        os_info: Optional[str],
+        cpu_count: Optional[int],
+        total_ram_bytes: Optional[int],
+    ) -> None:
+        from datetime import datetime, timezone
+
+        now = datetime.now(timezone.utc).isoformat()
+        current = self.agents.get(client_id, {})
+        self.agents[client_id] = {
+            "client_id": client_id,
+            "hostname": hostname or current.get("hostname"),
+            "ip_address": ip_address or current.get("ip_address"),
+            "mac_address": current.get("mac_address"),
+            "os_info": os_info or current.get("os_info"),
+            "cpu_count": cpu_count if cpu_count is not None else current.get("cpu_count"),
+            "total_ram_bytes": (
+                total_ram_bytes if total_ram_bytes is not None else current.get("total_ram_bytes")
+            ),
+            "is_online": True,
+            "last_seen": now,
+            "registered_at": current.get("registered_at", now),
+        }
+
+    def mark_agent_offline(self, client_id: str) -> None:
+        from datetime import datetime, timezone
+
+        agent = self.agents.get(client_id)
+        if agent:
+            agent["is_online"] = False
+            agent["last_seen"] = datetime.now(timezone.utc).isoformat()
+
+    def save_agent_hardware_metric(
+        self,
+        client_id: str,
+        cpu_percent: float,
+        ram_percent: float,
+        disk_percent: float,
+    ) -> None:
+        from datetime import datetime, timezone
+
+        if client_id not in self.agents:
+            raise ValueError(f"Agent {client_id!r} has not been registered")
+        now = datetime.now(timezone.utc).isoformat()
+        self.agents[client_id]["is_online"] = True
+        self.agents[client_id]["last_seen"] = now
+        self.agent_hardware_metrics.append({
+            "client_id": client_id,
+            "cpu_percent": cpu_percent,
+            "ram_percent": ram_percent,
+            "disk_percent": disk_percent,
+            "recorded_at": now,
+        })
+
+    def get_exam_config(self, exam_id: int) -> Optional[Dict[str, Any]]:
+        config = self.exam_configs.get(exam_id)
+        return dict(config) if config else None
+
+    def upsert_exam_config(
+        self,
+        exam_id: int,
+        base_score: float,
+        penalty_per_violation: float,
+        max_violations: int,
+        auto_lock_on_max: bool,
+    ) -> None:
+        if exam_id not in self.exams:
+            raise ValueError(f"Kỳ thi #{exam_id} không tồn tại")
+        self.exam_configs[exam_id] = {
+            "exam_id": exam_id,
+            "base_score": base_score,
+            "penalty_per_violation": penalty_per_violation,
+            "max_violations": max_violations,
+            "auto_lock_on_max": auto_lock_on_max,
+        }
+
+    def save_exam_violation(
+        self,
+        exam_id: int,
+        student_id: str,
+        violation_type: str,
+        penalty_applied: float,
+        detail: str,
+        created_by: str,
+    ) -> None:
+        from datetime import datetime, timezone
+
+        if exam_id not in self.exams:
+            raise ValueError(f"Kỳ thi #{exam_id} không tồn tại")
+        self.exam_violations.append({
+            "exam_id": exam_id,
+            "student_id": student_id,
+            "violation_type": violation_type,
+            "penalty_applied": penalty_applied,
+            "detail": detail,
+            "created_by": created_by,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
 
 
 # Global repository instance management

@@ -5,6 +5,7 @@ import os
 import socket
 import sys
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 # Đảm bảo nhận thư mục gốc dự án khi chạy file trực tiếp
@@ -61,7 +62,11 @@ class AgentClient:
 
             # Đóng gói thông tin xác thực thành JSON
             hello = json.dumps(
-                {"client_id": self.client_id, "token": self.token},
+                {
+                    "client_id": self.client_id,
+                    "token": self.token,
+                    "system_info": asdict(self.handler.system_service.get_system_info()),
+                },
                 separators=(",", ":"),
             ).encode("utf-8")
 

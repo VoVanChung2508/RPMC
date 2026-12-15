@@ -229,10 +229,17 @@ RPMC_DB_DSN=postgresql://postgres:matkhau_cua_ban@localhost:5432/rpmc
 > *Ví dụ: Mật khẩu là `p@ss#123` thì viết: `postgresql://postgres:p%40ss%23123@localhost:5432/rpmc`.*
 
 ### Bước 5: Khởi tạo cấu trúc bảng (Schema)
-Chạy lệnh sau để tự động nạp `schema.sql` và `schema_v2.sql` theo đúng thứ tự (an toàn khi chạy lại nhiều lần):
+Chạy lệnh sau để tự động nạp `schema.sql`, `schema_v2.sql` và `schema_v3.sql` theo đúng thứ tự (an toàn khi chạy lại nhiều lần):
 ```powershell
 .venv\Scripts\python.exe -m question_bank init
 ```
+
+### Lưu cấu hình, vi phạm và thông tin máy trạm
+Chỉ cấu hình `RPMC_DB_DSN` trên máy chạy RPMC Server. Khi agent xác thực với server, thông tin máy được ghi vào `agents`; server ghi mẫu CPU/RAM/ổ đĩa lúc agent kết nối và định kỳ mỗi 60 giây vào `agent_hardware_metrics`.
+
+Cấu hình quy chế được lưu vào `exam_configs` khi tạo/chọn kỳ thi hoặc cập nhật quy chế. Mỗi vi phạm trong kỳ thi đang hoạt động được ghi vào `exam_violations`. Các thao tác này cần database PostgreSQL và schema v3 đã được khởi tạo.
+
+Có thể đổi chu kỳ lấy mẫu trên máy server bằng biến môi trường `RPMC_AGENT_METRICS_INTERVAL_SECONDS` (giây, tối thiểu 1). Nếu server chạy với `RPMC_REPO=memory`, dữ liệu chỉ nằm trong bộ nhớ và không được lưu vào PostgreSQL.
 
 ### Bước 6: Kiểm tra môi trường tự động
 Chạy script kiểm tra để đảm bảo toàn bộ thư viện, DSN, kết nối và bảng dữ liệu đã sẵn sàng:

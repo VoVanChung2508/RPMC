@@ -177,6 +177,37 @@ class TestExamRepository(unittest.TestCase):
         self.assertEqual(exam1_finished["status"], "FINISHED")
         self.assertIsNotNone(exam1_finished["ended_at"])
 
+    def test_06a_support_tables_store_agent_metrics_and_exam_data(self):
+        self.repo.upsert_agent(
+            client_id="workstation-01",
+            hostname="WS-01",
+            ip_address="192.168.1.25",
+            os_info="Windows",
+            cpu_count=8,
+            total_ram_bytes=16_000_000_000,
+        )
+        self.repo.save_agent_hardware_metric("workstation-01", 12.5, 40.0, 55.0)
+        self.repo.mark_agent_offline("workstation-01")
+        self.assertFalse(self.repo.agents["workstation-01"]["is_online"])
+        self.assertEqual(self.repo.agent_hardware_metrics[0]["cpu_percent"], 12.5)
+
+        exam = self.repo.create_exam(self.bank_id, title="Kỳ thi có cấu hình")
+        self.repo.upsert_exam_config(exam["id"], 10.0, 1.5, 3, True)
+        self.assertEqual(
+            self.repo.get_exam_config(exam["id"]),
+            {
+                "exam_id": exam["id"],
+                "base_score": 10.0,
+                "penalty_per_violation": 1.5,
+                "max_violations": 3,
+                "auto_lock_on_max": True,
+            },
+        )
+        self.repo.save_exam_violation(
+            exam["id"], "SV01", "TAB_SWITCH", 1.5, "Chuyển tab", "SYSTEM"
+        )
+        self.assertEqual(self.repo.exam_violations[0]["student_id"], "SV01")
+
 
 class TestExamManagerWithRepository(unittest.TestCase):
     def setUp(self):
@@ -226,6 +257,26 @@ class TestExamManagerWithRepository(unittest.TestCase):
         self.assertEqual(new_manager.config.duration_minutes, 50)
         self.assertEqual(new_manager.config.status.value, "IN_PROGRESS")
 
+    def test_08a_manager_persists_exam_config_and_violations(self):
+        exam = self.manager.create_exam(self.bank_id, "Kỳ thi ghi dữ liệu")
+        self.manager.update_config({
+            "initial_score": 8.0,
+            "penalty_per_violation": 2.0,
+            "max_violations": 2,
+            "auto_lock_on_max": False,
+        })
+        self.manager.register_student("SV_PERSIST", "Sinh viên", "192.168.1.50")
+        self.manager.record_violation("SV_PERSIST", "TAB_SWITCH", "Chuyển tab")
+
+        self.assertEqual(self.repo.get_exam_config(exam["id"])["base_score"], 8.0)
+        self.assertFalse(self.repo.get_exam_config(exam["id"])["auto_lock_on_max"])
+        self.assertEqual(len(self.repo.exam_violations), 1)
+        self.assertEqual(self.repo.exam_violations[0]["exam_id"], exam["id"])
+        self.assertEqual(self.repo.exam_violations[0]["penalty_applied"], 2.0)
+        restarted_manager = ExamManager(log_path="data/test_audit.jsonl", repository=self.repo)
+        self.assertEqual(restarted_manager.config.initial_score, 8.0)
+        self.assertFalse(restarted_manager.config.auto_lock_on_max)
+
 
 class TestRepositoryFactoryMode(unittest.TestCase):
     def setUp(self):
@@ -266,6 +317,7 @@ class TestPostgresExamRepositoryIntegration(unittest.TestCase):
     TEST_BANK_TITLE = "Bank Test Postgres"
     TEST_EXAM_TITLE = "Kỳ Thi Postgres Thật"
     TEST_SUITE_ACTOR = "test_postgres_suite"
+    TEST_AGENT_ID = "test_agent_support_tables"
 
     @classmethod
     def _cleanup_test_data(cls, test_dsn: str):
@@ -314,6 +366,8 @@ class TestPostgresExamRepositoryIntegration(unittest.TestCase):
                     # 3b. exams
                     conn.execute("DELETE FROM exams WHERE id = ANY(%s)", (exam_ids,))
 
+                conn.execute("DELETE FROM agents WHERE client_id = %s", (cls.TEST_AGENT_ID,))
+
                 # 3c. question_banks
                 if bank_ids:
                     conn.execute("DELETE FROM question_banks WHERE id = ANY(%s)", (bank_ids,))
@@ -330,13 +384,14 @@ class TestPostgresExamRepositoryIntegration(unittest.TestCase):
 
         cls.repo = PostgresExamRepository(test_dsn)
         import psycopg
-        # Khởi tạo schema từ database/schema.sql và database/schema_v2.sql
+        # Khởi tạo toàn bộ schema trước khi chạy các luồng tích hợp.
         with psycopg.connect(test_dsn) as conn:
             def _get_schema(name: str) -> str:
                 p = Path("database") / name
                 return p.read_text(encoding="utf-8") if p.exists() else Path(name).read_text(encoding="utf-8")
             conn.execute(_get_schema("schema.sql"))
             conn.execute(_get_schema("schema_v2.sql"))
+            conn.execute(_get_schema("schema_v3.sql"))
             conn.commit()
 
         # Dọn dẹp dữ liệu sót từ lần chạy trước (dựa vào tiêu đề cố định), đảm bảo chạy lại nhiều lần vẫn xanh
@@ -407,6 +462,38 @@ class TestPostgresExamRepositoryIntegration(unittest.TestCase):
             exam_id = exam["id"]
             self.assertEqual(exam["status"], "CREATED")
             self.assertTrue(exam["is_active"])
+
+            self.repo.upsert_exam_config(exam_id, 9.0, 1.5, 2, False)
+            self.assertEqual(self.repo.get_exam_config(exam_id)["base_score"], 9.0)
+            self.repo.save_exam_violation(
+                exam_id, "SV_PG_01", "TAB_SWITCH", 1.5, "Chuyển tab", self.TEST_SUITE_ACTOR
+            )
+            self.repo.upsert_agent(
+                self.TEST_AGENT_ID, "WS-PG-01", "192.168.1.40", "Windows", 4, 8_000_000_000
+            )
+            self.repo.save_agent_hardware_metric(self.TEST_AGENT_ID, 20.0, 35.0, 50.0)
+            self.repo.mark_agent_offline(self.TEST_AGENT_ID)
+            with psycopg.connect(test_dsn) as conn:
+                self.assertEqual(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM exam_violations WHERE exam_id = %s",
+                        (exam_id,),
+                    ).fetchone()[0],
+                    1,
+                )
+                self.assertEqual(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM agent_hardware_metrics WHERE client_id = %s",
+                        (self.TEST_AGENT_ID,),
+                    ).fetchone()[0],
+                    1,
+                )
+                self.assertFalse(
+                    conn.execute(
+                        "SELECT is_online FROM agents WHERE client_id = %s",
+                        (self.TEST_AGENT_ID,),
+                    ).fetchone()[0]
+                )
 
             # 3. Kích hoạt và load_exam_for_student (Bảo mật: Không lộ answer_key)
             loaded = self.repo.load_exam_for_student(exam_id, "SV_PG_01")

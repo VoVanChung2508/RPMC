@@ -20,4 +20,6 @@ class SystemService:
             used_ram_bytes=mem.used,
             uptime_seconds=time.time() - psutil.boot_time(),
             cpu_percent=psutil.cpu_percent(interval=None),
+            ram_percent=mem.percent,
+            disk_percent=psutil.disk_usage(os.path.abspath(os.sep)).percent,
         )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import queue
 import threading
@@ -11,6 +12,9 @@ from typing import Optional
 
 from common.exam_models import StudentSession
 from server.exam_manager import ExamManager
+
+
+logger = logging.getLogger(__name__)
 
 
 class ExamRequestHandler(SimpleHTTPRequestHandler):
@@ -268,13 +272,18 @@ class ExamRequestHandler(SimpleHTTPRequestHandler):
             student_id = student.student_id
             event = data.get("event", "UNKNOWN")
             detail = data.get("detail", "Vi phạm không xác định")
-            student, record = exam_mgr.record_violation(
-                student_id=student_id,
-                event_type=event,
-                detail=detail,
-                manual=False,
-                actor=f"CLIENT_{client_ip}",
-            )
+            try:
+                student, record = exam_mgr.record_violation(
+                    student_id=student_id,
+                    event_type=event,
+                    detail=detail,
+                    manual=False,
+                    actor=f"CLIENT_{client_ip}",
+                )
+            except Exception:
+                logger.exception("Could not record exam violation for %s", student_id)
+                self._send_json(500, {"error": "Không thể lưu vi phạm; vui lòng báo giám thị."})
+                return
             self._send_json(200, {
                 "status": "ok",
                 "student": student.to_dict(),

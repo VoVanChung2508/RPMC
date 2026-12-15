@@ -16,6 +16,7 @@ class TestServerAuthentication(unittest.TestCase):
         self.listener = ServerListener(
             admin_token="admin_secret_token_12345678",
             agent_token="agent_secret_token_12345678",
+            repository=self.repo,
         )
 
     def test_agent_auth_rejects_non_ascii_token_without_crashing(self):
@@ -24,6 +25,47 @@ class TestServerAuthentication(unittest.TestCase):
                 None,
                 {"client_id": "test-agent", "token": "agent-token-🔒"},
             )
+
+    def test_authenticated_agent_registration_is_persisted(self):
+        server_socket, client_socket = socket.socketpair()
+        errors = []
+
+        def serve_agent():
+            try:
+                self.listener._serve_agent(
+                    server_socket,
+                    {
+                        "client_id": "test-agent",
+                        "token": "agent_secret_token_12345678",
+                        "system_info": {
+                            "hostname": "WS-TEST",
+                            "os_name": "Windows",
+                            "cpu_count": 4,
+                            "total_ram_bytes": 8_000_000_000,
+                            "cpu_percent": 10.0,
+                            "ram_percent": 30.0,
+                            "disk_percent": 40.0,
+                        },
+                    },
+                )
+            except Exception as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=serve_agent, daemon=True)
+        thread.start()
+        try:
+            response = FrameCodec.read_frame(client_socket)
+            self.assertEqual(response.command_type, CommandType.AUTH_RESPONSE)
+            self.assertEqual(self.repo.agents["test-agent"]["hostname"], "WS-TEST")
+            self.assertEqual(len(self.repo.agent_hardware_metrics), 1)
+        finally:
+            client_socket.close()
+            thread.join(timeout=2)
+            server_socket.close()
+
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertFalse(self.repo.agents["test-agent"]["is_online"])
 
     def test_console_auth_rejects_non_ascii_token_without_crashing(self):
         with self.assertRaises(PermissionError):

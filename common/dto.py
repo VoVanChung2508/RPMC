@@ -43,6 +43,8 @@ class SystemInfo:
     used_ram_bytes: int
     uptime_seconds: float
     cpu_percent: float
+    ram_percent: float = 0.0
+    disk_percent: float = 0.0
 
 
 @dataclass

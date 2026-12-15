@@ -3,6 +3,7 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import json
+import logging
 import os
 import queue
 import select
@@ -17,7 +18,11 @@ from common.security import require_loopback, require_private_network
 from server.audit import AuditLogger
 from server.dispatcher import CommandDispatcher
 from server.exam_manager import ExamManager
+from server.repository import ExamRepository
 from server.rbac import Role
+
+
+logger = logging.getLogger(__name__)
 
 
 # Active agent slot kept by the server.
@@ -49,6 +54,7 @@ class ServerListener:
         agent_token: str | None = None,
         audit_logger: AuditLogger | None = None,
         dispatcher: CommandDispatcher | None = None,
+        repository: ExamRepository | None = None,
     ):
         self.host = host.strip()
         self.port = port
@@ -56,8 +62,14 @@ class ServerListener:
         self.agent_token = agent_token or os.environ.get("RPMC_AGENT_TOKEN", "")
         self.audit = audit_logger or AuditLogger()
         self.dispatcher = dispatcher or CommandDispatcher()
+        self._repository = repository
         self._server_socket: socket.socket | None = None
         self._stop_event = threading.Event()
+        self._metrics_thread: threading.Thread | None = None
+        self._metrics_interval_seconds = max(
+            1.0,
+            float(os.environ.get("RPMC_AGENT_METRICS_INTERVAL_SECONDS", "60")),
+        )
         self._agents: dict[str, AgentConnection] = {}
         self._agents_lock = threading.RLock()
         self._screen_streams: dict[str, threading.Event] = {}
@@ -71,6 +83,12 @@ class ServerListener:
                 require_loopback(host)
         except ValueError as exc:
             raise ValueError(str(exc)) from exc
+
+    @property
+    def repository(self) -> ExamRepository:
+        if self._repository is None:
+            self._repository = ExamManager.get_instance().repository
+        return self._repository
 
     @property
     def bound_port(self) -> int:
@@ -88,6 +106,12 @@ class ServerListener:
         self._server_socket.bind((self.host, self.port))
         self._server_socket.listen(32)
         self._server_socket.settimeout(0.5)
+        self._metrics_thread = threading.Thread(
+            target=self._collect_agent_metrics_loop,
+            name="RPMC-agent-metrics",
+            daemon=True,
+        )
+        self._metrics_thread.start()
         mode = "LAN/private network" if os.environ.get("RPMC_ALLOW_PRIVATE_NETWORK", "0") in {"1", "true", "TRUE", "yes"} else "loopback only"
         print(f"RPMC Server listening on {self.host}:{self.bound_port} ({mode})")
         try:
@@ -125,7 +149,7 @@ class ServerListener:
                     self._serve_console(conn, auth)
                 else:
                     raise PermissionError("Unsupported connection handshake")
-            except (OSError, ConnectionError, ValueError, PermissionError, KeyError) as exc:
+            except (OSError, ConnectionError, ValueError, PermissionError, KeyError, RuntimeError) as exc:
                 try:
                     conn.sendall(self._encode_error(type(exc).__name__, str(exc)))
                 except OSError:
@@ -134,10 +158,33 @@ class ServerListener:
     def _serve_agent(self, conn: socket.socket, auth: dict) -> None:
         client_id = str(auth.get("client_id", "")).strip()
         token = str(auth.get("token", ""))
-        if len(client_id) < 1 or len(client_id) > 128 or not hmac.compare_digest(
-            token.encode("utf-8"), self.agent_token.encode("utf-8")
-        ):
+        if len(client_id) < 1 or len(client_id) > 50:
+            raise ValueError("client_id must contain between 1 and 50 characters")
+        if not hmac.compare_digest(token.encode("utf-8"), self.agent_token.encode("utf-8")):
             raise PermissionError("Agent authentication failed")
+        system_info = auth.get("system_info")
+        if not isinstance(system_info, dict):
+            system_info = {}
+        try:
+            peer_ip = str(conn.getpeername()[0])
+            self.repository.upsert_agent(
+                client_id=client_id,
+                hostname=self._optional_text(system_info.get("hostname"), 100),
+                ip_address=peer_ip,
+                os_info=self._optional_text(system_info.get("os_name"), None),
+                cpu_count=self._optional_int(system_info.get("cpu_count")),
+                total_ram_bytes=self._optional_int(system_info.get("total_ram_bytes")),
+            )
+            if all(key in system_info for key in ("cpu_percent", "ram_percent", "disk_percent")):
+                self.repository.save_agent_hardware_metric(
+                    client_id=client_id,
+                    cpu_percent=float(system_info["cpu_percent"]),
+                    ram_percent=float(system_info["ram_percent"]),
+                    disk_percent=float(system_info["disk_percent"]),
+                )
+        except Exception as exc:
+            raise RuntimeError(f"Không thể lưu thông tin agent {client_id!r}: {exc}") from exc
+
         agent = AgentConnection(client_id, conn)
         with self._agents_lock:
             previous = self._agents.get(client_id)
@@ -173,9 +220,60 @@ class ServerListener:
                     break
         finally:
             agent.active = False
+            mark_offline = False
             with self._agents_lock:
                 if self._agents.get(client_id) is agent:
                     del self._agents[client_id]
+                    mark_offline = True
+            if mark_offline:
+                try:
+                    self.repository.mark_agent_offline(client_id)
+                except Exception:
+                    logger.exception("Could not mark agent %s offline", client_id)
+
+    @staticmethod
+    def _optional_text(value: Any, max_length: int | None) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        if not text:
+            return None
+        return text[:max_length] if max_length is not None else text
+
+    @staticmethod
+    def _optional_int(value: Any) -> int | None:
+        if value is None:
+            return None
+        try:
+            result = int(value)
+        except (TypeError, ValueError):
+            return None
+        return result if result >= 0 else None
+
+    def _collect_agent_metrics_loop(self) -> None:
+        frame = Frame(FrameType.CONTROL, CommandType.SYSTEM_INFO_REQUEST, b"")
+        while not self._stop_event.wait(self._metrics_interval_seconds):
+            with self._agents_lock:
+                agents = [agent for agent in self._agents.values() if agent.active]
+            for agent in agents:
+                if self._stop_event.is_set():
+                    return
+                try:
+                    response = self._request_agent(agent, frame)
+                    if response.command_type == CommandType.ERROR_RESPONSE:
+                        error = self._json(response.payload)
+                        raise RuntimeError(error.get("message", "Agent rejected system info request"))
+                    if response.command_type != CommandType.GENERIC_RESPONSE:
+                        raise ValueError("Agent returned an invalid system-info response")
+                    info = self._json(response.payload)
+                    self.repository.save_agent_hardware_metric(
+                        client_id=agent.client_id,
+                        cpu_percent=float(info["cpu_percent"]),
+                        ram_percent=float(info["ram_percent"]),
+                        disk_percent=float(info["disk_percent"]),
+                    )
+                except Exception:
+                    logger.exception("Could not collect hardware metrics for agent %s", agent.client_id)
 
     def _serve_console(self, conn: socket.socket, auth: dict) -> None:
         token = str(auth.get("token", ""))
@@ -199,11 +297,11 @@ class ServerListener:
                 result = self._dispatch_console(request, actor)
                 response = Frame(FrameType.CONTROL, CommandType.GENERIC_RESPONSE, json.dumps(result).encode("utf-8"))
                 conn.sendall(FrameCodec.encode(response))
-            except (KeyError, TypeError, ValueError, PermissionError, OSError, TimeoutError, RuntimeError) as exc:
+            except Exception as exc:
                 try:
                     self.audit.log(actor, str(request.get("op", "unknown")), "failed", {"error": type(exc).__name__})
-                except RuntimeError:
-                    pass
+                except Exception:
+                    logger.exception("Could not record failed console operation in audit log")
                 conn.sendall(self._encode_error(type(exc).__name__, str(exc)))
 
     def _dispatch_console(self, request: dict, actor: str) -> dict:
@@ -498,3 +596,7 @@ class ServerListener:
                 agent.connection.close()
             except OSError:
                 pass
+            try:
+                self.repository.mark_agent_offline(agent.client_id)
+            except Exception:
+                logger.exception("Could not mark agent %s offline during shutdown", agent.client_id)

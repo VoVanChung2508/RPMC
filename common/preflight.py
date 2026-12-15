@@ -116,15 +116,25 @@ def check_database(auto_migrate: bool = True) -> tuple[bool, str]:
                 cur.execute("SELECT 1")
 
             if auto_migrate:
-                # Kiểm tra xem đã có các bảng chính chưa
+                required_tables = (
+                    "question_banks",
+                    "exams",
+                    "exam_configs",
+                    "exam_violations",
+                    "agents",
+                    "agent_hardware_metrics",
+                    "system_audit_logs",
+                )
                 with conn.cursor() as cur:
                     cur.execute(
                         "SELECT COUNT(*) FROM information_schema.tables "
-                        "WHERE table_schema = 'public' AND table_name IN ('question_banks', 'exams')"
+                        "WHERE table_schema = 'public' "
+                        "AND table_name = ANY(%s)",
+                        (list(required_tables),),
                     )
                     count = cur.fetchone()[0]
 
-                if count < 2:
+                if count < len(required_tables):
                     try:
                         import question_bank
                         question_bank.init_schema(conn)

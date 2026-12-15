@@ -37,6 +37,7 @@ class ExamConfig:
     initial_score: float = 10.0
     penalty_per_violation: float = 1.0
     max_violations: int = 3
+    auto_lock_on_max: bool = True
     duration_minutes: int = 45
     status: ExamStatus = ExamStatus.IN_PROGRESS
     exam_title: str = "ĐỀ THI MÔN LẬP TRÌNH MẠNG (LAN PROCTORING)"
@@ -46,6 +47,7 @@ class ExamConfig:
             "initial_score": self.initial_score,
             "penalty_per_violation": self.penalty_per_violation,
             "max_violations": self.max_violations,
+            "auto_lock_on_max": self.auto_lock_on_max,
             "duration_minutes": self.duration_minutes,
             "status": self.status.value,
             "exam_title": self.exam_title,
@@ -57,6 +59,7 @@ class ExamConfig:
             initial_score=float(data.get("initial_score", 10.0)),
             penalty_per_violation=float(data.get("penalty_per_violation", 1.0)),
             max_violations=int(data.get("max_violations", 3)),
+            auto_lock_on_max=bool(data.get("auto_lock_on_max", True)),
             duration_minutes=int(data.get("duration_minutes", 45)),
             status=ExamStatus(data.get("status", ExamStatus.IN_PROGRESS.value)),
             exam_title=str(data.get("exam_title", "ĐỀ THI MÔN LẬP TRÌNH MẠNG")),

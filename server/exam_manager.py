@@ -72,13 +72,21 @@ class ExamManager:
         try:
             self.active_exam = self.repository.get_active_exam()
             if self.active_exam:
+                saved_config = self.repository.get_exam_config(self.active_exam["id"])
+                if saved_config:
+                    self.config.initial_score = saved_config["base_score"]
+                    self.config.penalty_per_violation = saved_config["penalty_per_violation"]
+                    self.config.max_violations = saved_config["max_violations"]
+                    self.config.auto_lock_on_max = saved_config["auto_lock_on_max"]
+                else:
+                    self._persist_exam_config(self.active_exam["id"])
                 self.config.exam_title = self.active_exam["title"]
                 self.config.duration_minutes = self.active_exam["duration_minutes"]
                 status_str = self.active_exam.get("status", "CREATED")
                 if status_str in ExamStatus._value2member_map_:
                     self.config.status = ExamStatus(status_str)
-        except Exception:
-            pass
+        except Exception as exc:
+            raise RuntimeError(f"Không thể nạp cấu hình kỳ thi đang hoạt động: {exc}") from exc
 
         # Tự động chốt các kỳ thi IN_PROGRESS đã quá hạn khi khởi động lại server
         try:
@@ -116,6 +124,7 @@ class ExamManager:
             self.active_exam = exam
             self.config.exam_title = exam["title"]
             self.config.duration_minutes = exam["duration_minutes"]
+            self._persist_exam_config(exam["id"])
             self._log_audit(actor, "EXAM_CREATE", exam)
             self._broadcast({"type": "EXAM_CREATED", "exam": exam})
             return exam
@@ -132,6 +141,14 @@ class ExamManager:
             self.active_exam = exam
             self.config.exam_title = exam["title"]
             self.config.duration_minutes = exam["duration_minutes"]
+            saved_config = self.repository.get_exam_config(exam_id)
+            if saved_config:
+                self.config.initial_score = saved_config["base_score"]
+                self.config.penalty_per_violation = saved_config["penalty_per_violation"]
+                self.config.max_violations = saved_config["max_violations"]
+                self.config.auto_lock_on_max = saved_config["auto_lock_on_max"]
+            else:
+                self._persist_exam_config(exam_id)
             self._log_audit(actor, "EXAM_ACTIVATE", exam)
             self._broadcast({"type": "EXAM_ACTIVATED", "exam": exam})
             return exam
@@ -405,18 +422,30 @@ class ExamManager:
 
     def update_config(self, new_data: Dict[str, Any], actor: str = "PO") -> ExamConfig:
         with self._state_lock:
+            if "auto_lock_on_max" in new_data and not isinstance(new_data["auto_lock_on_max"], bool):
+                raise ValueError("auto_lock_on_max phải là true hoặc false")
+            previous_config = self.config.to_dict()
             if "initial_score" in new_data:
                 self.config.initial_score = float(new_data["initial_score"])
             if "penalty_per_violation" in new_data:
                 self.config.penalty_per_violation = float(new_data["penalty_per_violation"])
             if "max_violations" in new_data:
                 self.config.max_violations = int(new_data["max_violations"])
+            if "auto_lock_on_max" in new_data:
+                self.config.auto_lock_on_max = new_data["auto_lock_on_max"]
             if "duration_minutes" in new_data:
                 self.config.duration_minutes = int(new_data["duration_minutes"])
             if "status" in new_data:
                 self.config.status = ExamStatus(new_data["status"])
             if "exam_title" in new_data:
                 self.config.exam_title = str(new_data["exam_title"])
+
+            if self.active_exam:
+                try:
+                    self._persist_exam_config(self.active_exam["id"])
+                except RuntimeError:
+                    self.config = ExamConfig.from_dict(previous_config)
+                    raise
 
             # Recalculate scores for all students currently in progress
             for student in self.students.values():
@@ -527,12 +556,22 @@ class ExamManager:
                 student_id=student_id,
                 manual=manual,
             )
+            exam = self.get_active_exam()
+            if exam:
+                self.repository.save_exam_violation(
+                    exam_id=exam["id"],
+                    student_id=student_id,
+                    violation_type=event_type,
+                    penalty_applied=deduction,
+                    detail=detail,
+                    created_by=actor,
+                )
             student.violations.append(record)
             student.score = round(new_score, 2)
             student.last_seen = time.time()
 
             # Check if max violations reached
-            if len(student.violations) >= self.config.max_violations:
+            if self.config.auto_lock_on_max and len(student.violations) >= self.config.max_violations:
                 student.status = StudentStatus.LOCKED
                 student.warning_message = f"Bài thi bị KHÓA do đã vi phạm {len(student.violations)}/{self.config.max_violations} lần!"
             else:
@@ -720,8 +759,20 @@ class ExamManager:
         count = len(student.violations)
         new_score = max(0.0, self.config.initial_score - (count * self.config.penalty_per_violation))
         student.score = round(new_score, 2)
-        if count >= self.config.max_violations:
+        if self.config.auto_lock_on_max and count >= self.config.max_violations:
             student.status = StudentStatus.LOCKED
+
+    def _persist_exam_config(self, exam_id: int) -> None:
+        try:
+            self.repository.upsert_exam_config(
+                exam_id=exam_id,
+                base_score=self.config.initial_score,
+                penalty_per_violation=self.config.penalty_per_violation,
+                max_violations=self.config.max_violations,
+                auto_lock_on_max=self.config.auto_lock_on_max,
+            )
+        except Exception as exc:
+            raise RuntimeError(f"Không thể lưu cấu hình kỳ thi #{exam_id}: {exc}") from exc
 
     def _log_audit(self, actor: str, action: str, details: Dict[str, Any]) -> None:
         entry = {
